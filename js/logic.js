@@ -74,45 +74,25 @@ var Logic = (function () {
     return { days: days, prev: prev, running: running };
   }
 
-  // ---------- Kalenderdatei ----------
-  function esc(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
-  function bytes(c) { var n = c.codePointAt(0); return n < 128 ? 1 : n < 2048 ? 2 : n < 65536 ? 3 : 4; }
-  function foldLine(l) {
-    var out = '', n = 0;
-    Array.from(l).forEach(function (c) { var b = bytes(c); if (n + b > 74) { out += '\r\n '; n = 1; } out += c; n += b; });
-    return out;
-  }
-  function stamp(d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''); }
-  function local(d, t) { return d.replace(/-/g, '') + 'T' + t.replace(':', '') + '00'; }
-  function plusMinutes(d, t, m) { var x = date(d), p = t.split(':'); x.setHours(+p[0], +p[1] + m, 0, 0); return local(iso(x), pad(x.getHours()) + ':' + pad(x.getMinutes())); }
-  function alarm(min, text) { return ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(text), 'TRIGGER:' + (min ? '-PT' + min + 'M' : 'PT0M'), 'END:VALARM']; }
-  function wrap(events) {
-    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Fitnessalltag//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'].concat(events, ['END:VCALENDAR']).map(foldLine).join('\r\n') + '\r\n';
-  }
-  /** Minuten vor Beginn: eine Stunde vorher und morgens, falls das früher liegt. */
-  function alarms(time, morning) {
-    var p = time.split(':'), q = morning.split(':'), before = (+p[0] * 60 + +p[1]) - (+q[0] * 60 + +q[1]);
-    return before > 60 ? [before, 60] : [60];
-  }
-  function ics(plans, morning, now) {
-    var ev = [];
-    plans.forEach(function (p) {
-      var n = sport(p.sport).name;
-      ev.push('BEGIN:VEVENT', 'UID:' + p.id + '@fitnessalltag', 'DTSTAMP:' + stamp(now || new Date()), 'DTSTART:' + local(p.date, p.time),
-        'DTEND:' + plusMinutes(p.date, p.time, 60), 'SUMMARY:' + esc(n));
-      alarms(p.time, morning).forEach(function (m) { ev = ev.concat(alarm(m, n + ' um ' + p.time + ' Uhr')); });
-      ev.push('END:VEVENT');
+  // ---------- Übergabe an den Kurzbefehl ----------
+  function clock(d) { return iso(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function plusMinutes(d, t, m) { var x = date(d), p = t.split(':'); x.setHours(+p[0], +p[1] + m, 0, 0); return clock(x); }
+  function minutes(t) { var p = t.split(':'); return +p[0] * 60 + +p[1]; }
+  /** Eine Zeile je Termin: Art|Beginn|Ende|Titel. T = Training (Erinnerung 1 Stunde vorher), M = Hinweis am Morgen. */
+  function auftrag(plans, morning, now) {
+    var out = [], days = {}, jetzt = clock(now || new Date());
+    plans.slice().sort(function (a, b) { return a.date + a.time < b.date + b.time ? -1 : 1; }).forEach(function (p) {
+      out.push(['T', p.date + ' ' + p.time, plusMinutes(p.date, p.time, 60), sport(p.sport).name].join('|'));
+      // Morgens nur erinnern, wenn das früher ist als die Erinnerung eine Stunde vorher.
+      if (minutes(p.time) - minutes(morning) > 60 && p.date + ' ' + morning > jetzt) (days[p.date] = days[p.date] || []).push(sport(p.sport).name + ' um ' + p.time);
     });
-    return wrap(ev);
+    Object.keys(days).sort().forEach(function (d) { out.push(['M', d + ' ' + morning, plusMinutes(d, morning, 5), 'Heute: ' + days[d].join(', ')].join('|')); });
+    return out.join('\n');
   }
-  function icsSunday(today, time, now) {
-    var d = add(monday(today), 6), t = 'Rückblick und Woche planen';
-    return wrap(['BEGIN:VEVENT', 'UID:sonntag-' + d + '@fitnessalltag', 'DTSTAMP:' + stamp(now || new Date()), 'DTSTART:' + local(d, time),
-      'DTEND:' + plusMinutes(d, time, 20), 'RRULE:FREQ=WEEKLY;BYDAY=SU', 'SUMMARY:' + esc(t)].concat(alarm(0, t), ['END:VEVENT']));
-  }
+  function auftragUrl(text) { return 'shortcuts://run-shortcut?name=Fitnessplan&input=text&text=' + encodeURIComponent(text); }
 
   // ---------- Daten ----------
-  function empty() { return { v: 1, days: {}, plans: [], favs: [], settings: { morning: '08:00', sunday: '20:00', lastBackup: null, installHint: true } }; }
+  function empty() { return { v: 1, days: {}, plans: [], favs: [], settings: { morning: '08:00', sunday: '20:00', lastBackup: null, installHint: true, kurzbefehl: false } }; }
   function isObj(o) { return !!o && typeof o === 'object' && !Array.isArray(o); }
   function num(x) { return typeof x === 'number' && isFinite(x) && x >= 0 ? x : 0; }
   function str(x, n) { return typeof x === 'string' ? x.slice(0, n || 300) : ''; }
@@ -140,11 +120,12 @@ var Logic = (function () {
     if (H.test(t.sunday)) s.settings.sunday = t.sunday;
     if (D.test(t.lastBackup)) s.settings.lastBackup = t.lastBackup;
     s.settings.installHint = t.installHint !== false;
+    s.settings.kurzbefehl = t.kurzbefehl === true;
     return s;
   }
   function backup(st) { return JSON.stringify({ app: 'fitnessalltag', exported: new Date().toISOString(), data: st }); }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
   return { SPORTS: SPORTS, sport: sport, iso: iso, date: date, add: add, weekday: weekday, monday: monday, week: week, monthDays: monthDays, day: day, protein: protein, plansOn: plansOn,
-    planStates: planStates, status: status, streak: streak, longest: longest, stats: stats, period: period, ics: ics, icsSunday: icsSunday, alarms: alarms, empty: empty, restore: restore, backup: backup, uid: uid };
+    planStates: planStates, status: status, streak: streak, longest: longest, stats: stats, period: period, auftrag: auftrag, auftragUrl: auftragUrl, empty: empty, restore: restore, backup: backup, uid: uid };
 })();

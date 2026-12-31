@@ -320,7 +320,7 @@
         h('p', { cls: 'muted' }, fresh.length ? fresh.length + (fresh.length === 1 ? ' Einheit ist' : ' Einheiten sind') + ' noch nicht im Apple-Kalender. Erinnert wirst du um ' + S.settings.morning + ' Uhr und eine Stunde vorher.' : 'Alle geplanten Einheiten sind im Apple-Kalender.'),
         h('div', { cls: 'gap' }, btn(fresh.length ? 'In den Apple-Kalender' : 'Noch einmal übertragen', fresh.length ? 'main' : '', function () {
           var list = fresh.length ? fresh : all;
-          icsSheet(L.ics(list, S.settings.morning), 'training-' + w + '.ics', list.length + (list.length === 1 ? ' Termin' : ' Termine'), function () { list.forEach(function (p) { p.exported = true; }); save(); });
+          if (S.settings.kurzbefehl) calSheet(list); else setupSheet(function () { calSheet(list); });
         }, 'cal'))) : null
     ];
   }
@@ -329,7 +329,7 @@
     var chips = h('div', { cls: 'chips', role: 'group', 'aria-label': 'Sportart' }, L.SPORTS.map(function (s) {
       return h('button', { type: 'button', cls: 'chip', 'aria-pressed': String(sel === s.id), on: { click: function (e) { sel = s.id; chips.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); }); e.currentTarget.setAttribute('aria-pressed', 'true'); } } }, dot(s.id), s.name);
     }));
-    var was = p && p.exported, hint = 'Lösch bitte auch den alten Termin im Apple-Kalender.';
+    var was = p && p.exported, hint = 'Lösch bitte auch die alten Einträge im Apple-Kalender.';
     openSheet(dt(d, { weekday: 'long', day: 'numeric', month: 'long' }), h('div', { cls: 'stack' }, chips, h('label', {}, 'Uhrzeit', time),
       btn(p ? 'Änderungen speichern' : 'Einplanen', 'main', function () {
         if (!sel) { toast('Bitte eine Sportart wählen.'); return; }
@@ -350,21 +350,28 @@
     for (var i = 0; i < types.length; i++) { try { var f = new File([text], name, { type: types[i] }); if (navigator.canShare && navigator.canShare({ files: [f] })) return f; } catch (e) { /* nächster Typ */ } }
     return null;
   }
-  function icsSheet(text, name, what, done) {
-    var url = new URL('kalender/' + name, location.href).href, f = shareable(text, name, ['text/calendar']);
-    var viaSw = !!(navigator.serviceWorker && navigator.serviceWorker.controller && window.caches);
-    var ready = viaSw ? caches.open('fitness-termine').then(function (c) {
-      return c.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return c.delete(k); })); }).then(function () { return c.put(url, new Response(text, { headers: { 'Content-Type': 'text/calendar; charset=utf-8' } })); });
-    }).then(function () { return true; }, function () { return false; }) : Promise.resolve(false);
-    ready.then(function (ok) {
-      openSheet('In den Apple-Kalender', [
-        h('ol', { cls: 'steps' }, h('li', {}, 'Tippe auf den dunklen Knopf.'), h('li', {}, 'Wähle „Alle hinzufügen“ und deinen Kalender.'), h('li', {}, 'Komm zurück und bestätige unten.')),
-        h('div', { cls: 'stack' },
-          ok ? h('a', { cls: 'btn main', href: url, target: '_blank', rel: 'noopener' }, icon('cal'), what + ' öffnen') : btn(what + ' laden', 'main', function () { download(text, name, 'text/calendar'); }, 'cal'),
-          f ? btn('Klappt nicht? Über Teilen versuchen', '', function () { navigator.share({ files: [f] }).catch(function (e) { if (e.name !== 'AbortError') toast('Teilen hat nicht geklappt.'); }); }) : ok ? btn('Klappt nicht? Als Datei laden', '', function () { download(text, name, 'text/calendar'); }) : null,
-          btn('Termine sind im Kalender', '', function () { done(); closeSheet(); toast('Gemerkt'); }, 'check'))
-      ]);
-    });
+  /** Einmalige Einrichtung: Der Kurzbefehl muss über Safari geladen werden, die App selbst kann ihn nicht hinzufügen. */
+  function setupSheet(next, back) {
+    var url = new URL('Fitnessplan.shortcut', location.href).href;
+    openSheet('Einmal einrichten', [
+      h('p', {}, 'Der Kurzbefehl „Fitnessplan“ trägt deine Einheiten in den Apple-Kalender ein. Alles bleibt auf deinem iPhone.'),
+      h('ol', { cls: 'steps gap' }, h('li', {}, 'Tippe auf „In Safari laden“ und bestätige den Download.'), h('li', {}, 'Tippe in Safari auf den Download-Pfeil und dann auf „Fitnessplan“.'), h('li', {}, 'Wähle „Kurzbefehl hinzufügen“. Den Namen bitte nicht ändern.'), h('li', {}, 'Komm hierher zurück.')),
+      h('div', { cls: 'stack' },
+        h('a', { cls: 'btn main', href: 'x-safari-' + url }, 'In Safari laden'),
+        btn('Klappt nicht? Adresse kopieren', '', function () { navigator.clipboard.writeText(url).then(function () { toast('Kopiert. Füge sie oben in Safari ein.'); }, function () { toast('Kopieren hat nicht geklappt.'); }); }),
+        btn('Kurzbefehl ist hinzugefügt', '', function () { S.settings.kurzbefehl = true; save(); if (next) next(); else { closeSheet(); toast('Gemerkt'); } }, 'check'))
+    ], back);
+  }
+  function calSheet(list) {
+    var again = list.every(function (p) { return p.exported; }), n = list.length + (list.length === 1 ? ' Einheit' : ' Einheiten');
+    openSheet('In den Apple-Kalender', [
+      again ? h('p', { cls: 'note warn' }, 'Diese Einheiten sind schon eingetragen. Lösch sie vorher im Kalender, sonst stehen sie doppelt drin.') : null,
+      h('ol', { cls: 'steps' }, h('li', {}, 'Tippe auf den dunklen Knopf.'), h('li', {}, 'Erlaube beim ersten Mal den Zugriff auf den Kalender.'), h('li', {}, 'Warte auf „Fertig“, komm zurück und bestätige unten.')),
+      h('div', { cls: 'stack' },
+        h('a', { cls: 'btn main', href: L.auftragUrl(L.auftrag(list, S.settings.morning)) }, icon('cal'), n + ' eintragen'),
+        btn(list.length === 1 ? 'Termin ist im Kalender' : 'Termine sind im Kalender', '', function () { list.forEach(function (p) { p.exported = true; }); save(); closeSheet(); toast('Gemerkt'); }, 'check'),
+        btn('Kurzbefehl fehlt? Neu einrichten', '', function () { setupSheet(function () { calSheet(list); }, function () { calSheet(list); }); }))
+    ]);
   }
 
   // ---------- Rückblick ----------
@@ -422,11 +429,12 @@
       h('h2', {}, 'Favoriten'), S.favs.length ? h('ul', { cls: 'list' }, S.favs.map(function (f) { return h('li', {}, h('button', { type: 'button', cls: 'line', on: { click: function () { favSheet(f, openSettings); } } }, h('span', { cls: 'grow' }, f.name), h('span', { cls: 'val' }, fmt(f.protein) + ' g'))); })) : h('p', { cls: 'empty' }, 'Lege Gerichte an, die du oft isst.'),
       btn('Favorit anlegen', '', function () { favSheet({ name: '', protein: '' }, openSettings); }, 'plus'),
       h('h2', { cls: 'gap' }, 'Erinnerungen'), h('div', { cls: 'stack gap' }, h('label', {}, 'Erinnerung am Morgen um', morning),
-        btn('Sonntags-Erinnerung einrichten', '', function () { icsSheet(L.icsSunday(today(), S.settings.sunday), 'sonntag.ics', 'Termin', function () {}); }, 'cal'), h('p', { cls: 'muted' }, 'Einmalig nötig. Der Termin wiederholt sich jeden Sonntag um ' + S.settings.sunday + ' Uhr.')),
+        h('p', {}, 'Für den Sonntag sag einmal zu Siri: „Erinnere mich jeden Sonntag um ' + S.settings.sunday.replace(/^0/, '').replace(':00', '') + ' Uhr an den Wochenrückblick.“'), h('p', { cls: 'muted' }, 'Das ist nur einmal nötig. Du findest sie danach in der App „Erinnerungen“.')),
       h('h2', { cls: 'gap' }, 'Sicherung'), h('p', { cls: 'muted' }, lastBackup() + ' Wähle beim Speichern „In Dateien sichern“ und dann „Auf meinem iPhone“.'),
       h('div', { cls: 'two gap' }, btn('Speichern', '', doBackup), btn('Einspielen', '', function () { file.click(); })), file,
       h('h2', { cls: 'gap' }, 'Deine Daten'), h('p', { cls: 'muted' }, 'Alle Einträge liegen nur auf diesem Gerät. Die App sendet nichts. Löschst du sie vom Home-Bildschirm, sind die Einträge weg.'),
-      h('h2', { cls: 'gap' }, 'Nährwerte'), h('p', { cls: 'muted' }, 'Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0. Lizenz CC BY 4.0, DOI 10.25826/Data20251217-134202-0. Auszug, gerundet. Einzelne Werte wie Proteinpulver sind eigene Richtwerte.')
+      h('h2', { cls: 'gap' }, 'Nährwerte'), h('p', { cls: 'muted' }, 'Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0. Lizenz CC BY 4.0, DOI 10.25826/Data20251217-134202-0. Auszug, gerundet. Einzelne Werte wie Proteinpulver sind eigene Richtwerte.'),
+      h('p', { cls: 'muted gap' }, 'App-Version 2')
     ]);
   }
 
