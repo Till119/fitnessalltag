@@ -1,5 +1,5 @@
 /* Hält die App offline bereit. Bei jeder Änderung an der App die Version erhöhen. */
-var VERSION = 'v2';
+var VERSION = 'v3';
 var CACHE = 'fitness-' + VERSION;
 var FILES = ['./', 'index.html', 'css/style.css', 'js/foods.js', 'js/parser.js', 'js/logic.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', function (e) {
