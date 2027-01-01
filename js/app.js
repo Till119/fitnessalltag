@@ -108,7 +108,7 @@
     return [
       h('header', { cls: 'top' }, h('h1', {}, dayName(d)), iconBtn('left', 'Vorheriger Tag', function () { ui.date = L.add(d, -1); render(); }),
         iconBtn('right', 'Nächster Tag', function () { ui.date = L.add(d, 1); render(); }, d >= t), iconBtn('gear', 'Einstellungen', openSettings)),
-      hintInstall(), hintSunday(),
+      hintInstall(), hintSunday(), trainingBanner(),
       h('section', { cls: 'card' }, h('h2', {}, 'Eiweiß'), h('div', { cls: 'big' }, fmt(p, 0), h('small', {}, 'g')), ta,
         h('div', { cls: 'two gap' }, btn('Einsprechen', '', function () { ta.focus(); toast('Tippe jetzt auf das Mikrofon der Tastatur.'); }, 'mic'), go),
         S.favs.length ? h('div', { cls: 'chips gap' }, S.favs.map(function (f) { return h('button', { type: 'button', cls: 'chip', on: { click: function () { quickFav(f); } } }, icon('plus'), h('span', { cls: 'clip' }, f.name), h('span', { cls: 'muted' }, fmt(f.protein, 0) + ' g')); })) : null,
@@ -130,17 +130,22 @@
     var body = [];
     if (open.length || x.sports.length) body.push(h('ul', { cls: 'list' },
       open.map(function (p) {
-        return h('li', {}, h('button', { type: 'button', cls: 'line', on: { click: function () { sportSheet(d, null, p.plan.sport); } } }, h('span', { cls: 'tick' }, icon('check')),
+        return h('li', {}, h('button', { type: 'button', cls: 'line', on: { click: function () { enter(d, p.plan.sport); } } }, h('span', { cls: 'tick' }, icon('check')),
           h('span', { cls: 'grow' }, h('b', {}, L.sport(p.plan.sport).name), h('span', { cls: 'muted clip' }, 'Geplant um ' + p.plan.time + ' Uhr')), p.missed ? h('span', { cls: 'tag' }, 'verpasst') : null, dot(p.plan.sport, true)));
       }),
       x.sports.map(function (e) {
-        return h('li', {}, h('button', { type: 'button', cls: 'line', on: { click: function () { sportSheet(d, e, e.sport); } } }, h('span', { cls: 'tick on ' + e.sport }, icon('check')),
+        return h('li', {}, h('button', { type: 'button', cls: 'line', on: { click: function () { if (e.gym) trainingSheet(d, e); else sportSheet(d, e, e.sport); } } }, h('span', { cls: 'tick on ' + e.sport }, icon('check')),
           h('span', { cls: 'grow' }, h('b', {}, L.sport(e.sport).name), h('span', { cls: 'muted clip' }, details(e) || 'Erledigt'))));
       })));
-    if (d <= t) body.push(h('div', { cls: 'chips gap' }, L.SPORTS.map(function (s) { return h('button', { type: 'button', cls: 'chip', 'aria-label': s.name + ' eintragen', on: { click: function () { sportSheet(d, null, s.id); } } }, dot(s.id), s.name); })));
+    if (d <= t) body.push(h('div', { cls: 'chips gap' }, L.SPORTS.map(function (s) { return h('button', { type: 'button', cls: 'chip', 'aria-label': s.name + ' eintragen', on: { click: function () { enter(d, s.id); } } }, dot(s.id), s.name); })));
     return h('section', { cls: 'card' }, h('h2', {}, 'Sport'), body);
   }
-  function details(e) { return [e.min ? duration(e.min) : '', e.km ? dist(e.sport, e.km) : ''].filter(Boolean).join(', '); }
+  function enter(d, id) { if (id === 'gym') gymSheet(d); else sportSheet(d, null, id); }
+  function details(e) { return [e.gym ? e.gym.name : '', e.gym ? nSets(L.setCount(e.gym)) : '', e.min ? duration(e.min) : '', e.km ? dist(e.sport, e.km) : ''].filter(Boolean).join(', '); }
+  function trainingBanner() {
+    var a = S.active; if (!a) return null;
+    return h('section', { cls: 'card' }, h('h2', {}, a.start ? 'Training läuft' : 'Offenes Training'), h('p', { cls: 'muted' }, [a.name, nEx(a.ex.length), nSets(L.setCount(L.gymOf(a))) + ' geschafft'].filter(Boolean).join(', ')), h('div', { cls: 'gap' }, btn('Weiter trainieren', 'main', toTraining)));
+  }
   function hintInstall() {
     var ios = /iPhone|iPad|iPod/.test(navigator.userAgent), alone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
     if (!ios || alone || !S.settings.installHint) return null;
@@ -243,7 +248,7 @@
   }
 
   // ---------- Sport eintragen ----------
-  function sportSheet(d, e, id) {
+  function sportSheet(d, e, id, back) {
     var s = L.sport(id), min = h('input', { cls: 'field', inputmode: 'numeric', placeholder: 'freiwillig', value: e && e.min ? e.min : '' });
     var km = s.dist ? h('input', { cls: 'field', inputmode: 'decimal', placeholder: 'freiwillig', value: e && e.km ? fmt(s.dist === 'm' ? e.km * 1000 : e.km, 2).replace(/\./g, '') : '' }) : null;
     openSheet(s.name + ', ' + dayName(d), h('div', { cls: 'stack' },
@@ -255,7 +260,203 @@
         if (e) { e.min = Math.round(m); e.km = k; } else dayRec(d).sports.push({ id: L.uid(), sport: id, min: Math.round(m), km: k });
         save(); closeSheet(); toast(s.name + ' eingetragen');
       }, 'check'),
-      e ? btn('Löschen', 'danger', function () { var a = dayRec(d).sports, i = a.indexOf(e); a.splice(i, 1); save(); closeSheet(); toast(s.name + ' gelöscht', function () { a.splice(i, 0, e); change(); }); }, 'trash') : null));
+      e ? btn('Löschen', 'danger', function () { var a = dayRec(d).sports, i = a.indexOf(e); a.splice(i, 1); save(); closeSheet(); toast(s.name + ' gelöscht', function () { a.splice(i, 0, e); change(); }); }, 'trash') : null), back);
+  }
+
+  // ---------- Gym ----------
+  function exName(id) { var x = L.exercise(S, id); return x ? x.name : 'Übung'; }
+  function plain(x) { return fmt(x, 2).replace(/\./g, ''); }
+  function setText(s) { return s.kg ? fmt(s.kg, 2) + '\u00a0kg × ' + s.reps : s.reps + '\u00a0Wdh.'; }
+  function setsText(a) { return a.map(setText).join(', '); }
+  function day3(d) { return dt(d, { day: 'numeric', month: 'short', year: d.slice(0, 4) === today().slice(0, 4) ? undefined : 'numeric' }); }
+  function byName(a, b) { return a.name.localeCompare(b.name, 'de'); }
+  function nEx(n) { return n + (n === 1 ? ' Übung' : ' Übungen'); }
+  function nSets(n) { return n + (n === 1 ? ' Satz' : ' Sätze'); }
+  function clockText() { return duration(Math.max(0, Math.floor((Date.now() - S.active.start) / 60000))); }
+  function tick() { var c = document.getElementById('uhr'); if (c && S.active && S.active.start) c.textContent = clockText(); }
+  setInterval(tick, 15000); document.addEventListener('visibilitychange', tick);
+  function toTraining() { ui.tab = 'training'; if (sheet.open) closeSheet(); else render(); scrollTo(0, 0); }
+  function nameSheet(title, value, hintText, done, back) {
+    var f = h('input', { cls: 'field', maxlength: 60, value: value, placeholder: hintText });
+    openSheet(title, h('div', { cls: 'stack' }, h('label', {}, 'Name', f), btn('Speichern', 'main', function () { var t = f.value.trim(); if (!t) { toast('Bitte einen Namen eintragen.'); return; } done(t); })), back);
+  }
+  function tplTaken(name, id) { var hit = S.templates.some(function (t) { return t.id !== id && L.key(t.name) === L.key(name); }); if (hit) toast('Diese Vorlage gibt es schon.'); return hit; }
+
+  /** Einstieg über den Knopf „Gym“. */
+  function gymSheet(d) {
+    var again = function () { gymSheet(d); }, now = d === today(), simple = btn('Ohne Details eintragen', '', function () { sportSheet(d, null, 'gym', again); });
+    if (S.active) { openSheet('Gym', h('div', { cls: 'stack' }, h('p', {}, 'Du hast noch ein offenes Training.'), btn('Weiter trainieren', 'main', toTraining), simple)); return; }
+    openSheet('Gym, ' + dayName(d), [
+      btn(now ? 'Training starten' : 'Training nachtragen', 'main', function () { startTraining(d, null); }),
+      S.templates.length ? [h('h2', { cls: 'gap' }, 'Mit Vorlage'), h('ul', { cls: 'list' }, S.templates.slice().sort(byName).map(function (t) {
+        return h('li', { cls: 'row' }, h('button', { type: 'button', cls: 'line', on: { click: function () { startTraining(d, t); } } }, h('span', { cls: 'grow' }, h('b', {}, t.name), h('span', { cls: 'muted clip' }, t.ex.map(exName).join(', ')))),
+          iconBtn('gear', 'Vorlage ' + t.name + ' ändern', function () { tplSheet(t, again); }));
+      }))] : null,
+      h('div', { cls: 'stack gap' }, btn('Meine Übungen', '', function () { exList(again); }), simple)
+    ]);
+  }
+  function startTraining(d, t) {
+    var now = d === today();
+    S.active = { id: L.uid(), date: d, start: now ? Date.now() : 0, last: 0, name: t ? t.name : '', tpl: t ? t.id : '', edit: '', min: 0, ex: [] };
+    (t ? t.ex : []).forEach(addEx); save(); toTraining();
+    if (!S.active.ex.length) pickSheet();
+  }
+  function addEx(id) {
+    var prev = L.lastTime(S, id, S.active.date, S.active.edit), sets = [];
+    for (var i = 0; i < (prev ? prev.sets.length : 3); i++) sets.push({ kg: null, reps: null, done: false });
+    S.active.ex.push({ ex: id, sets: sets });
+  }
+  function inTraining(id) { return S.active ? S.active.ex.filter(function (x) { return x.ex === id; })[0] : null; }
+
+  function viewTraining() {
+    var a = S.active, day = a.date === today() ? '' : ' vom ' + day3(a.date);
+    return [
+      h('header', { cls: 'top' }, h('h1', {}, (a.name || 'Training') + day), a.start ? h('span', { cls: 'uhr', id: 'uhr', 'aria-label': 'Dauer' }, clockText()) : null),
+      a.ex.length ? a.ex.map(function (x) { return exCard(x, a); }) : h('section', { cls: 'card' }, h('p', { cls: 'empty' }, 'Füge deine erste Übung hinzu.')),
+      h('div', { cls: 'stack' }, btn('Übung hinzufügen', '', pickSheet, 'plus'), btn(a.edit ? 'Änderungen speichern' : 'Training beenden', 'main', finishSheet, 'check'),
+        btn(a.edit ? 'Änderungen verwerfen' : 'Training verwerfen', 'danger', function () { S.active = null; ui.tab = 'heute'; change(); scrollTo(0, 0); toast('Verworfen', function () { if (S.active) return; S.active = a; save(); toTraining(); }); }))
+    ];
+  }
+  function exCard(x, a) {
+    var prev = L.lastTime(S, x.ex, a.date, a.edit), name = exName(x.ex), kg = [], reps = [];
+    function hints() { x.sets.forEach(function (s, i) { var v = s.done ? { kg: null, reps: null } : L.hint(x, i, prev); kg[i].placeholder = v.kg ? plain(v.kg) : '–'; reps[i].placeholder = v.reps ? v.reps : '–'; }); }
+    function bad(f) { return f.value.trim() !== '' && number(f.value) === null; }
+    var rows = x.sets.map(function (s, i) {
+      function field(k, mode, label) {
+        var f = h('input', { cls: 'field', inputmode: mode, maxlength: 6, autocomplete: 'off', 'aria-label': 'Satz ' + (i + 1) + ', ' + label + ', ' + name, value: s[k] === null ? '' : plain(s[k]), on: {
+          input: function () {
+            var v = f.value.trim() ? number(f.value) : null; s[k] = v === null ? null : k === 'kg' ? v : Math.round(v);
+            if (s.done && !s.reps) { s.done = false; show(); }
+            hints(); save();
+          }, focus: function () { f.select(); } } });
+        return f;
+      }
+      kg[i] = field('kg', 'decimal', 'Gewicht in kg'); reps[i] = field('reps', 'numeric', 'Wiederholungen');
+      var t = h('span', { cls: 'tick gym' }, icon('check')), b = h('button', { type: 'button', cls: 'chk', 'aria-label': 'Satz ' + (i + 1) + ' geschafft, ' + name, on: { click: function () {
+        if (s.done) s.done = false;
+        else {
+          if (bad(kg[i]) || bad(reps[i])) { toast('Bitte nur Zahlen eintragen.'); return; }
+          var v = L.effective(x, i, prev); if (!v.reps) { toast('Trag zuerst die Wiederholungen ein.'); reps[i].focus(); return; }
+          s.kg = v.kg || null; s.reps = v.reps; s.done = true; a.last = Date.now();
+        }
+        change();
+      } } }, t);
+      var row = h('div', { cls: 'set' }, h('span', { cls: 'no' }, String(i + 1)), h('span', { cls: 'prev' }, prev && prev.sets[i] ? setText(prev.sets[i]) : '–'), kg[i], reps[i], b);
+      function show() { row.classList.toggle('done', s.done); b.setAttribute('aria-pressed', String(s.done)); }
+      show(); return row;
+    });
+    hints();
+    return h('section', { cls: 'card' },
+      h('button', { type: 'button', cls: 'line exh', 'aria-label': name + ', Verlauf und mehr', on: { click: function () { exSheet(x.ex); } } }, h('span', { cls: 'grow' }, h('b', {}, name), h('span', { cls: 'muted clip' }, prev ? 'Zuletzt am ' + day3(prev.date) : 'Zum ersten Mal')), icon('right')),
+      h('div', { cls: 'sets' }, h('div', { cls: 'set head' }, h('span', {}, 'Satz'), h('span', {}, 'Letztes Mal'), h('span', {}, 'kg'), h('span', {}, 'Wdh.'), h('span', {})), rows),
+      h('div', { cls: 'two gap' }, h('button', { type: 'button', cls: 'btn', disabled: x.sets.length < 2, 'aria-label': 'Letzten Satz entfernen, ' + name, on: { click: function () {
+        var s = x.sets.pop(); change(); if (s.done || s.kg !== null || s.reps !== null) toast('Satz entfernt', function () { x.sets.push(s); change(); });
+      } } }, 'Satz entfernen'), h('button', { type: 'button', cls: 'btn', 'aria-label': 'Satz hinzufügen, ' + name, on: { click: function () { x.sets.push({ kg: null, reps: null, done: false }); change(); } } }, icon('plus'), 'Satz')));
+  }
+
+  /** Übungen auswählen oder neu anlegen. Das Blatt bleibt offen, damit mehrere auf einmal gehen. */
+  function pickSheet() {
+    var box = h('div', {}), q = h('input', { cls: 'field', maxlength: 60, autocomplete: 'off', placeholder: 'Suchen oder neu anlegen', 'aria-label': 'Übung suchen oder neu anlegen', on: { input: list, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); create(); } } } });
+    function create() { var t = q.value.trim(); if (!t) return; var x = L.addExercise(S, t); if (!inTraining(x.id)) addEx(x.id); save(); q.value = ''; list(); }
+    function toggle(x) {
+      var on = inTraining(x.id);
+      if (on && on.sets.some(function (s) { return s.done || s.kg !== null || s.reps !== null; })) { toast('Hier sind schon Sätze eingetragen.'); return; }
+      if (on) S.active.ex.splice(S.active.ex.indexOf(on), 1); else addEx(x.id);
+      save(); list();
+    }
+    function list() {
+      var t = L.key(q.value), all = S.exercises.filter(function (x) { return !x.gone; }).sort(byName), hit = all.filter(function (x) { return L.key(x.name).indexOf(t) >= 0; });
+      box.textContent = '';
+      put(box, [t && !all.some(function (x) { return L.key(x.name) === t; }) ? btn('„' + q.value.trim() + '“ anlegen', 'main', create, 'plus') : null,
+        hit.length ? h('ul', { cls: 'list' }, hit.map(function (x) {
+          var p = L.lastTime(S, x.id, S.active.date, S.active.edit);
+          return h('li', {}, h('button', { type: 'button', cls: 'line gym', 'aria-pressed': String(!!inTraining(x.id)), on: { click: function () { toggle(x); } } }, h('span', { cls: 'tick' }, icon('check')), h('span', { cls: 'grow' }, h('b', {}, x.name), h('span', { cls: 'muted clip' }, p ? 'Zuletzt ' + setsText(p.sets) : 'Noch nie gemacht'))));
+        })) : all.length || t ? null : h('p', { cls: 'empty' }, 'Tippe den Namen deiner ersten Übung ein, zum Beispiel Bankdrücken.')]);
+    }
+    openSheet('Übungen auswählen', h('div', { cls: 'stack' }, q, box, btn('Fertig', '', closeSheet))); list();
+  }
+  function exList(back) {
+    var again = function () { exList(back); }, all = S.exercises.filter(function (x) { return !x.gone; }).sort(byName);
+    openSheet('Meine Übungen', [all.length ? h('ul', { cls: 'list' }, all.map(function (x) {
+      var b = L.best(L.sessions(S, x.id)); return h('li', {}, h('button', { type: 'button', cls: 'line', on: { click: function () { exSheet(x.id, again); } } }, h('span', { cls: 'grow' }, x.name), b ? h('span', { cls: 'muted' }, setText(b)) : null));
+    })) : h('p', { cls: 'empty' }, 'Noch keine Übungen angelegt.'),
+      h('div', { cls: 'gap' }, btn('Übung anlegen', '', function () { nameSheet('Neue Übung', '', 'Zum Beispiel: Bankdrücken', function (t) { L.addExercise(S, t); save(); again(); }, again); }, 'plus'))], back);
+  }
+  /** Verlauf einer Übung. Aus dem Training heraus (ohne back) gibt es dort auch Reihenfolge und Entfernen. */
+  function exSheet(id, back) {
+    var x = L.exercise(S, id), again = function () { exSheet(id, back); }, past = L.sessions(S, id).reverse(), b = L.best(past), a = back ? null : S.active, me = a && inTraining(id), i = me ? a.ex.indexOf(me) : -1;
+    function move(n) { a.ex.splice(i, 1); a.ex.splice(i + n, 0, me); save(); closeSheet(); }
+    openSheet(x.name, [
+      b ? h('p', { cls: 'note' }, b.kg ? 'Höchstes Gewicht: ' : 'Meiste Wiederholungen: ', h('b', {}, setText(b)), ' am ' + day3(b.date)) : null,
+      past.length ? h('ul', { cls: 'list' }, past.map(function (p) { return h('li', { cls: 'line' }, h('span', { cls: 'grow' }, h('b', {}, day3(p.date)), h('span', { cls: 'muted' }, h('br'), setsText(p.sets)))); })) : h('p', { cls: 'empty' }, 'Noch kein fertiges Training mit dieser Übung.'),
+      h('div', { cls: 'stack gap' },
+        me && a.ex.length > 1 ? h('div', { cls: 'two' }, h('button', { type: 'button', cls: 'btn', disabled: i === 0, on: { click: function () { move(-1); } } }, 'Nach oben'), h('button', { type: 'button', cls: 'btn', disabled: i === a.ex.length - 1, on: { click: function () { move(1); } } }, 'Nach unten')) : null,
+        btn('Umbenennen', '', function () { nameSheet('Übung umbenennen', x.name, '', function (t) {
+          var o = S.exercises.filter(function (e) { return e.id !== id && L.key(e.name) === L.key(t); })[0];
+          if (o) { toast(o.gone ? 'So hieß schon eine gelöschte Übung.' : 'Diese Übung gibt es schon.'); return; }
+          x.name = t; save(); again();
+        }, again); }),
+        me ? btn('Aus dem Training nehmen', 'danger', function () { a.ex.splice(i, 1); save(); closeSheet(); toast(x.name + ' entfernt', function () { if (S.active !== a) return; a.ex.splice(i, 0, me); change(); }); }, 'trash')
+          : back ? btn('Übung löschen', 'danger', function () { var ex = JSON.parse(JSON.stringify(S.exercises)), tp = S.templates; L.dropExercise(S, id); save(); back(); toast('Gelöscht. Alte Trainings bleiben.', function () { S.exercises = ex; S.templates = tp; save(); if (sheet.open) back(); else render(); }); }, 'trash') : null)
+    ], back);
+  }
+  function tplSheet(t, back) {
+    var again = function () { tplSheet(t, back); };
+    openSheet(t.name, [h('ul', { cls: 'list' }, t.ex.map(function (id) { return h('li', { cls: 'line' }, exName(id)); })),
+      h('p', { cls: 'muted' }, 'Andere Übungen? Starte mit der Vorlage, ändere das Training und pass sie beim Beenden an.'),
+      h('div', { cls: 'stack gap' }, btn('Umbenennen', '', function () { nameSheet('Vorlage umbenennen', t.name, '', function (n) { if (tplTaken(n, t.id)) return; t.name = n; save(); again(); }, again); }),
+        btn('Vorlage löschen', 'danger', function () { var i = S.templates.indexOf(t); S.templates.splice(i, 1); save(); back(); toast('Vorlage gelöscht', function () { S.templates.splice(i, 0, t); save(); if (sheet.open) back(); else render(); }); }, 'trash'))], back);
+  }
+
+  function finishSheet() {
+    var a = S.active, open = 0, filled = [];
+    a.ex.forEach(function (x) {
+      var prev = L.lastTime(S, x.ex, a.date, a.edit);
+      x.sets.forEach(function (s, i) { // graue Vorschläge gehören dazu, sobald im Satz etwas eingetragen ist
+        if (s.done) return; var v = L.effective(x, i, prev);
+        if ((s.kg !== null || s.reps !== null) && v.reps) filled.push([s, v]); else open++;
+      });
+    });
+    var g = L.gymOf(a), n = L.setCount(g), ids = g.ex.map(function (x) { return x.ex; }), t = a.edit ? null : S.templates.filter(function (x) { return x.id === a.tpl; })[0], adapt = false;
+    var count = filled.length ? h('div', { cls: 'note warn stack' }, h('p', {}, nSets(filled.length) + (filled.length === 1 ? ' ist' : ' sind') + ' ausgefüllt, aber nicht abgehakt.'), btn('Mitzählen', '', function () { filled.forEach(function (f) { f[0].kg = f[1].kg || null; f[0].reps = f[1].reps; f[0].done = true; }); save(); finishSheet(); }, 'check')) : null;
+    if (!n) { if (count) openSheet('Training beenden', count); else toast('Hake zuerst mindestens einen Satz ab.'); return; }
+    var mins = L.trained(a, Date.now()), min = h('input', { cls: 'field', inputmode: 'numeric', placeholder: 'freiwillig', value: mins || '' });
+    var name = !t && !a.edit ? h('input', { cls: 'field', maxlength: 60, placeholder: 'Zum Beispiel: Push' }) : null;
+    var diff = t && JSON.stringify(ids) !== JSON.stringify(t.ex) ? h('button', { type: 'button', cls: 'line gym', 'aria-pressed': 'false', on: { click: function () { adapt = !adapt; diff.setAttribute('aria-pressed', String(adapt)); } } }, h('span', { cls: 'tick' }, icon('check')), h('span', { cls: 'grow' }, 'Vorlage „' + t.name + '“ an diese Übungen anpassen')) : null;
+    openSheet(a.edit ? 'Änderungen speichern' : 'Training beenden', h('div', { cls: 'stack' }, count,
+      h('p', {}, h('b', {}, nEx(ids.length) + ', ' + nSets(n)), open ? h('span', { cls: 'muted' }, h('br'), nSets(open) + ' ohne Haken ' + (open === 1 ? 'wird' : 'werden') + ' nicht gespeichert.') : null),
+      h('label', {}, 'Dauer in Minuten', min), name && h('label', {}, 'Als Vorlage speichern (freiwillig)', name), diff,
+      btn('Speichern', 'main', function () {
+        var m = min.value.trim() ? number(min.value) : 0, tn = name ? name.value.trim() : '', e = a.edit ? L.day(S, a.date).sports.filter(function (y) { return y.id === a.edit; })[0] : null;
+        if (m === null) { toast('Bitte nur Zahlen eintragen.'); return; }
+        if (tn) { if (tplTaken(tn)) return; S.templates.push({ id: L.uid(), name: tn, ex: ids }); g.name = tn; }
+        if (adapt) t.ex = ids;
+        if (e) { e.gym = g; e.min = Math.round(m); } else dayRec(a.date).sports.push({ id: a.edit || L.uid(), sport: 'gym', min: Math.round(m), km: 0, gym: g });
+        S.active = null; ui.tab = 'heute'; ui.date = a.date; save(); closeSheet(); scrollTo(0, 0); toast(a.edit ? 'Geändert' : 'Stark! Training gespeichert.');
+      }, 'check')));
+  }
+  /** Ein fertiges Training ansehen. */
+  function trainingSheet(d, e, back) {
+    var again = function () { trainingSheet(d, e, back); };
+    openSheet((e.gym.name || 'Gym') + ', ' + dayName(d), [
+      h('p', { cls: 'muted' }, [e.min ? duration(e.min) : '', nEx(e.gym.ex.length), nSets(L.setCount(e.gym))].filter(Boolean).join(', ')),
+      h('ul', { cls: 'list' }, e.gym.ex.map(function (x) { return h('li', { cls: 'line' }, h('span', { cls: 'grow' }, h('b', {}, exName(x.ex)), h('span', { cls: 'muted' }, h('br'), setsText(x.sets)))); })),
+      h('div', { cls: 'stack gap' },
+        btn('Bearbeiten', '', function () {
+          if (S.active) { toast('Beende zuerst dein offenes Training.'); return; }
+          S.active = { id: L.uid(), date: d, start: 0, last: 0, name: e.gym.name, tpl: '', edit: e.id, min: e.min, ex: e.gym.ex.map(function (x) { return { ex: x.ex, sets: x.sets.map(function (s) { return { kg: s.kg, reps: s.reps, done: true }; }) }; }) };
+          save(); toTraining();
+        }),
+        btn('Als Vorlage speichern', '', function () { nameSheet('Neue Vorlage', '', 'Zum Beispiel: Push', function (t) {
+          var ids = e.gym.ex.map(function (x) { return x.ex; }).filter(function (id) { return !L.exercise(S, id).gone; });
+          if (!ids.length) { toast('Die Übungen dieses Trainings sind gelöscht.'); return; }
+          if (tplTaken(t)) return; S.templates.push({ id: L.uid(), name: t, ex: ids }); save(); again(); toast('Vorlage gespeichert');
+        }, again); }),
+        btn('Löschen', 'danger', function () {
+          if (S.active && S.active.edit === e.id) { toast('Du bearbeitest dieses Training gerade.'); return; }
+          var a = dayRec(d).sports, i = a.indexOf(e); a.splice(i, 1); save(); closeSheet(); toast('Training gelöscht', function () { a.splice(i, 0, e); change(); });
+        }, 'trash'))
+    ], back);
   }
 
   // ---------- Kalender ----------
@@ -287,7 +488,10 @@
   function daySheet(d) {
     var t = today(), x = L.day(S, d), rows = [];
     HABITS.forEach(function (b) { if (d <= t) rows.push(h('li', { cls: 'line' }, h('span', { cls: 'tick' + (x.habits[b.id] ? ' on' : '') }, icon('check')), h('span', { cls: 'grow' }, b.name), x.habits[b.id] ? null : h('span', { cls: 'muted' }, 'offen'))); });
-    x.sports.forEach(function (e) { rows.push(h('li', { cls: 'line' }, h('span', { cls: 'tick on ' + e.sport }, icon('check')), h('span', { cls: 'grow' }, L.sport(e.sport).name), h('span', { cls: 'muted' }, details(e)))); });
+    x.sports.forEach(function (e) {
+      var c = [h('span', { cls: 'tick on ' + e.sport }, icon('check')), h('span', { cls: 'grow' }, L.sport(e.sport).name), h('span', { cls: 'muted' }, details(e))];
+      rows.push(e.gym ? h('li', {}, h('button', { type: 'button', cls: 'line', on: { click: function () { trainingSheet(d, e, function () { daySheet(d); }); } } }, c, icon('right'))) : h('li', { cls: 'line' }, c));
+    });
     L.planStates(S, d, t).filter(function (p) { return !p.done; }).forEach(function (p) { rows.push(h('li', { cls: 'line' }, h('span', { cls: 'tick' }), h('span', { cls: 'grow' }, L.sport(p.plan.sport).name + ', ' + p.plan.time + ' Uhr'), p.missed ? h('span', { cls: 'tag' }, 'verpasst') : h('span', { cls: 'muted' }, 'geplant'))); });
     openSheet(dt(d, { weekday: 'long', day: 'numeric', month: 'long' }), [
       rows.length ? h('ul', { cls: 'list' }, rows) : h('p', { cls: 'empty' }, 'Noch nichts geplant.'),
@@ -434,7 +638,7 @@
       h('div', { cls: 'two gap' }, btn('Speichern', '', doBackup), btn('Einspielen', '', function () { file.click(); })), file,
       h('h2', { cls: 'gap' }, 'Deine Daten'), h('p', { cls: 'muted' }, 'Alle Einträge liegen nur auf diesem Gerät. Die App sendet nichts. Löschst du sie vom Home-Bildschirm, sind die Einträge weg.'),
       h('h2', { cls: 'gap' }, 'Nährwerte'), h('p', { cls: 'muted' }, 'Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0. Lizenz CC BY 4.0, DOI 10.25826/Data20251217-134202-0. Auszug, gerundet. Einzelne Werte wie Proteinpulver sind eigene Richtwerte.'),
-      h('p', { cls: 'muted gap' }, 'App-Version 2')
+      h('p', { cls: 'muted gap' }, 'App-Version 3')
     ]);
   }
 
@@ -442,7 +646,9 @@
   var TABS = [['heute', 'Heute', viewHeute], ['kalender', 'Kalender', viewKalender], ['planen', 'Planen', viewPlanen], ['rueckblick', 'Rückblick', viewRueckblick]];
   function goTab(id) { ui.tab = id; render(); scrollTo(0, 0); }
   function render() {
-    var y = scrollY, act = document.activeElement, label = act && view.contains(act) ? act.getAttribute('aria-label') || act.textContent : null, tab = TABS.filter(function (x) { return x[0] === ui.tab; })[0];
+    var y = scrollY, act = document.activeElement, label = act && view.contains(act) ? act.getAttribute('aria-label') || act.textContent : null, tab;
+    if (ui.tab === 'training' && !S.active) ui.tab = 'heute';
+    tab = ui.tab === 'training' ? ['training', 'Training', viewTraining] : TABS.filter(function (x) { return x[0] === ui.tab; })[0];
     view.textContent = ''; put(view, tab[2]());
     nav.textContent = ''; TABS.forEach(function (x) { nav.append(h('button', { type: 'button', 'aria-current': x[0] === ui.tab ? 'page' : null, on: { click: function () { if (x[0] === 'heute') ui.date = today(); if (x[0] === 'planen') ui.week = null; if (x[0] === 'kalender') ui.month = null; if (x[0] === 'rueckblick') ui.anchor = null; goTab(x[0]); } } }, icon(x[0]), x[1])); });
     if (label) Array.prototype.some.call(view.querySelectorAll('button'), function (b) { if ((b.getAttribute('aria-label') || b.textContent) === label) { b.focus({ preventScroll: true }); return true; } return false; });
@@ -455,6 +661,7 @@
   });
   tx('readonly', function (s) { return s.get('state'); }).then(function (x) {
     if (x) S = L.restore({ app: 'fitnessalltag', data: x });
+    if (S.active) ui.tab = 'training'; // iOS beendet die App im Hintergrund, danach geht es im Training weiter
     render();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
   }).catch(function () {
